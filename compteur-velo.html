@@ -22,6 +22,9 @@ body{background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;h
 button,label.btn{font-family:inherit;font-size:18px;font-weight:600;color:#fff;background:#2a2a2a;border:0;border-radius:10px;padding:14px 6px;text-align:center}
 #bGo{background:#15803d}#bGo.actif{background:#b45309}
 input[type=file]{display:none}
+.adr{display:flex;gap:6px}.adr[hidden]{display:none}
+.adr input{flex:1;min-width:0;background:#1c1c1c;color:#fff;border:1px solid #555;border-radius:10px;padding:10px;font-size:16px;-webkit-user-select:text;user-select:text}
+.adr button{padding:10px 14px}
 @media (orientation:landscape){.rang .val{font-size:min(9vw,11dvh)}button,label.btn{padding:8px}}
 </style>
 </head>
@@ -34,9 +37,11 @@ input[type=file]{display:none}
 </div>
 <div class="rang">
   <div class="case"><span class="lib">Parcouru km</span><span class="val" id="dist">0,00</span></div>
-  <div class="case"><span class="lib">Restant km</span><span class="val" id="reste">--</span></div>
+  <div class="case"><span class="lib" id="libReste">Restant km</span><span class="val" id="reste">--</span></div>
 </div>
 <div id="etat">Recherche du GPS…</div>
+<button id="bRecalc" hidden>Rejoindre le trajet (recalculer)</button>
+<form class="adr" id="fAdr"><input id="adr" type="search" placeholder="Adresse d'arrivée" autocomplete="street-address"><button id="bAdr">Calculer</button></form>
 <div class="boutons">
   <button id="bGo">Démarrer</button><button id="bRaz">Remise à zéro</button>
   <button id="bFc">Connecter montre</button><label class="btn" for="gpx">Charger GPX</label>
@@ -50,7 +55,7 @@ const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 
 // ---------- Sortie en cours ----------
 const s = Object.assign({ actif: false, cumul: 0, debut: 0, dist: 0, roule: 0 }, lire('cv_sortie'));
-let ancre = null, dernierFix = 0;
+let ancre = null, dernierFix = 0, moi = null;
 const duree = () => s.cumul + (s.actif ? Date.now() - s.debut : 0);
 
 function message(t) { $('etat').textContent = t; }
@@ -62,6 +67,7 @@ function afficher() {
   $('moy').textContent = fr(s.roule > 0 ? s.dist / s.roule * 3.6 : 0, 1);
   $('bGo').textContent = s.actif ? 'Pause' : (s.cumul ? 'Reprendre' : 'Démarrer');
   $('bGo').classList.toggle('actif', s.actif);
+  $('fAdr').hidden = s.actif;   // champ masqué en roulant
   if (dernierFix && Date.now() - dernierFix > 6000) $('vit').textContent = '--';
 }
 
@@ -73,7 +79,9 @@ $('bGo').onclick = () => {
 $('bRaz').onclick = () => {
   if (!confirm('Remettre la sortie à zéro ?')) return;
   Object.assign(s, { actif: false, cumul: 0, debut: 0, dist: 0, roule: 0 });
-  ancre = null; progression = null; ecrire('cv_sortie', s); afficher();
+  ancre = null; progression = null; ecrire('cv_sortie', s);
+  if (plan) { trace = plan; avance = 0; ecrire('cv_trace', trace); ecrire('cv_avance', 0); surTrace(); $('reste').textContent = fr(plan[plan.length - 1].km / 1000, 1); }
+  afficher();
 };
 
 // ---------- GPS ----------
@@ -86,7 +94,7 @@ function metres(a, b) {
 function position(p) {
   const c = p.coords, pt = { lat: c.latitude, lon: c.longitude, t: p.timestamp };
   if (c.accuracy > 30) { message('GPS imprécis (' + Math.round(c.accuracy) + ' m)'); return; }
-  dernierFix = Date.now();
+  dernierFix = Date.now(); moi = pt;
   message('');
   let v = (c.speed != null && c.speed >= 0) ? c.speed : null;
 
@@ -114,6 +122,8 @@ else navigator.geolocation.watchPosition(position,
 
 // ---------- Trace GPX et distance restante ----------
 let trace = lire('cv_trace'), progression = null;
+let plan = lire('cv_plan') || (trace && trace.map(p => ({ ...p, k: p.km }))), avance = lire('cv_avance') || 0;
+let horsDepuis = 0, dernierCalcul = 0, calculEnCours = false;
 
 $('gpx').onchange = async e => {
   const f = e.target.files[0];
@@ -127,7 +137,9 @@ $('gpx').onchange = async e => {
   if (pts.length < 2) { alert('Aucune trace trouvée : choisis un fichier GPX contenant un parcours.'); return; }
   let cumul = 0;
   pts.forEach((p, i) => { if (i) cumul += metres(pts[i - 1], p); p.km = cumul; });
-  trace = pts; progression = null; ecrire('cv_trace', trace);
+  pts.forEach(p => p.k = p.km);
+  plan = pts; trace = pts; progression = null; avance = 0;
+  ecrire('cv_plan', plan); ecrire('cv_trace', trace); ecrire('cv_avance', 0); surTrace();
   $('reste').textContent = fr(cumul / 1000, 1);
 };
 
@@ -159,11 +171,95 @@ function suivre(pt) {
   }
   if (choix.ecart > 50) {
     message('Hors trace : ' + (choix.ecart < 1000 ? Math.round(choix.ecart) + ' m' : fr(choix.ecart / 1000, 1) + ' km'));
-    return;   // on garde la dernière distance restante
+    // hors trace : distance à vol d'oiseau jusqu'à l'arrivée, et recalcul possible
+    ici = pt;
+    $('libReste').textContent = "Vol d'oiseau km";
+    $('reste').textContent = fr(metres(pt, trace[trace.length - 1]) / 1000, 1);
+    $('bRecalc').hidden = false;
+    // recalcul automatique : sortie en cours, 15 s hors trace, au plus un essai par minute
+    horsDepuis = horsDepuis || Date.now();
+    if (s.actif && Date.now() - horsDepuis > 15000 && Date.now() - dernierCalcul > 60000) rejoindre();
+    return;
   }
+  surTrace();
   progression = choix.km;
+  const q = trace.find(p => p.km >= choix.km);
+  if (q && q.k !== undefined && q.k > avance) { avance = q.k; ecrire('cv_avance', avance); }
   $('reste').textContent = fr(Math.max(0, total - choix.km) / 1000, 1);
 }
+
+let ici = null;
+// Itinéraire vélo BRouter entre deux points
+async function itineraire(a, b) {
+  const stop = new AbortController(), minuteur = setTimeout(() => stop.abort(), 20000);
+  try {
+    const r = await fetch('https://brouter.de/brouter?lonlats=' + a.lon + ',' + a.lat + '%7C' + b.lon + ',' + b.lat
+      + '&profile=trekking&alternativeidx=0&format=gpx', { signal: stop.signal });
+    if (!r.ok) throw new Error('réponse ' + r.status);
+    const xml = new DOMParser().parseFromString(await r.text(), 'text/xml');
+    const pts = [...xml.getElementsByTagName('trkpt')].map(x => ({ lat: +x.getAttribute('lat'), lon: +x.getAttribute('lon') }));
+    if (pts.length < 2) throw new Error('aucun itinéraire');
+    return pts;
+  } finally { clearTimeout(minuteur); }
+}
+
+function mesurer(pts) {
+  let cumul = 0;
+  pts.forEach((p, i) => { if (i) cumul += metres(pts[i - 1], p); p.km = cumul; });
+  return pts;
+}
+
+// Adresse tapée : recherche (géocodage IGN), confirmation, puis calcul du trajet
+$('fAdr').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('adr').value.trim(), b = $('bAdr');
+  if (q.length < 3) return;
+  if (!moi) { alert('Position GPS pas encore trouvée, patiente un instant.'); return; }
+  $('adr').blur(); b.disabled = true; b.textContent = '…';
+  try {
+    const r = await fetch('https://data.geopf.fr/geocodage/search?limit=1&q=' + encodeURIComponent(q) + '&lat=' + moi.lat + '&lon=' + moi.lon);
+    if (!r.ok) throw new Error('réponse ' + r.status);
+    const lieu = (await r.json()).features[0];
+    if (!lieu) throw new Error('adresse introuvable');
+    if (confirm('Aller à : ' + lieu.properties.label + ' ?')) {
+      const [lon, lat] = lieu.geometry.coordinates;
+      const pts = mesurer(await itineraire(moi, { lat, lon }));
+      pts.forEach(p => p.k = p.km);
+      plan = pts; trace = pts; progression = null; avance = 0;
+      ecrire('cv_plan', plan); ecrire('cv_trace', trace); ecrire('cv_avance', 0);
+      surTrace(); message('');
+      $('reste').textContent = fr(pts[pts.length - 1].km / 1000, 1);
+    }
+  } catch (err) { alert('Calcul impossible : ' + err.message); }
+  b.disabled = false; b.textContent = 'Calculer';
+};
+
+function surTrace() { horsDepuis = 0; $('libReste').textContent = 'Restant km'; $('bRecalc').hidden = true; }
+
+// Itinéraire vélo (BRouter) depuis la position jusqu'au trajet prévu, un peu plus loin ; la suite est conservée
+async function rejoindre() {
+  if (calculEnCours || !ici) return;
+  calculEnCours = true; dernierCalcul = Date.now();
+  const b = $('bRecalc'), depart = ici, total = plan[plan.length - 1].km;
+  // on vise le point du trajet prévu le plus proche, entre 300 m et 3 km devant
+  const vise = Math.min(total, avance + 300);
+  let devant = plan.map((p, i) => i).filter(i => plan[i].km >= vise && plan[i].km <= vise + 3000);
+  if (!devant.length) devant = [plan.findIndex(p => p.km >= vise)];
+  const j = devant.reduce((a, i) => metres(depart, plan[i]) < metres(depart, plan[a]) ? i : a, devant[0]);
+  b.disabled = true; b.textContent = 'Calcul…';
+  try {
+    const route = await itineraire(depart, plan[j]);
+    const pts = route.concat(plan.slice(j).map(p => ({ lat: p.lat, lon: p.lon, k: p.k })));
+    mesurer(pts);
+    trace = pts; progression = null; ecrire('cv_trace', trace);
+    surTrace(); message(''); suivre(ici);
+    b.textContent = 'Rejoindre le trajet (recalculer)';
+  } catch (e) {
+    b.textContent = 'Échec (' + e.message + ') : toucher pour réessayer';
+  }
+  b.disabled = false; calculEnCours = false;
+}
+$('bRecalc').onclick = rejoindre;
 
 if (trace) $('reste').textContent = fr(trace[trace.length - 1].km / 1000, 1);
 
@@ -194,7 +290,7 @@ async function brancher() {
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v2)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v5)'; }, 8000);
   }, 8000);
 }
 
