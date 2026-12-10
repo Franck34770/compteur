@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Compteur vélo</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column;
+  padding:max(6px,env(safe-area-inset-top)) 6px max(6px,env(safe-area-inset-bottom));gap:6px;font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none}
+.case{background:#141414;border:1px solid #333;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;min-width:0}
+.lib{font-size:13px;color:#aaa;text-transform:uppercase;letter-spacing:.05em}
+.val{font-weight:700;line-height:1;white-space:nowrap}
+#cVit{flex:3}#vit{font-size:min(38vw,19dvh);color:#4ade80}
+.rang{flex:2;display:grid;grid-template-columns:1fr 1fr;gap:6px;min-height:0}
+.rang .val{font-size:min(15vw,9dvh)}
+#fc{color:#f87171}#reste{color:#60a5fa}
+#cChrono{flex:1.5}#chrono{font-size:min(18vw,9dvh)}
+#etat{font-size:13px;color:#fbbf24;text-align:center;min-height:17px}
+.boutons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button,label.btn{font-family:inherit;font-size:18px;font-weight:600;color:#fff;background:#2a2a2a;border:0;border-radius:10px;padding:14px 6px;text-align:center}
+#bGo{background:#15803d}#bGo.actif{background:#b45309}
+input[type=file]{display:none}
+@media (orientation:landscape){.rang .val{font-size:min(9vw,11dvh)}button,label.btn{padding:8px}}
+</style>
+</head>
+<body>
+<div class="case" id="cChrono"><span class="lib">Chrono</span><span class="val" id="chrono">0:00:00</span></div>
+<div class="case" id="cVit"><span class="lib">Vitesse km/h</span><span class="val" id="vit">--</span></div>
+<div class="rang">
+  <div class="case"><span class="lib">Moyenne km/h</span><span class="val" id="moy">0,0</span></div>
+  <div class="case"><span class="lib">Cardio bpm</span><span class="val" id="fc">--</span></div>
+</div>
+<div class="rang">
+  <div class="case"><span class="lib">Parcouru km</span><span class="val" id="dist">0,00</span></div>
+  <div class="case"><span class="lib">Restant km</span><span class="val" id="reste">--</span></div>
+</div>
+<div id="etat">Recherche du GPS…</div>
+<div class="boutons">
+  <button id="bGo">Démarrer</button><button id="bRaz">Remise à zéro</button>
+  <button id="bFc">Connecter montre</button><label class="btn" for="gpx">Charger GPX</label>
+  <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml">
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const fr = (n, d) => n.toFixed(d).replace('.', ',');
+const lire = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+// ---------- Sortie en cours ----------
+const s = Object.assign({ actif: false, cumul: 0, debut: 0, dist: 0, roule: 0 }, lire('cv_sortie'));
+let ancre = null, dernierFix = 0;
+const duree = () => s.cumul + (s.actif ? Date.now() - s.debut : 0);
+
+function message(t) { $('etat').textContent = t; }
+
+function afficher() {
+  const t = Math.floor(duree() / 1000);
+  $('chrono').textContent = Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  $('dist').textContent = fr(s.dist / 1000, 2);
+  $('moy').textContent = fr(s.roule > 0 ? s.dist / s.roule * 3.6 : 0, 1);
+  $('bGo').textContent = s.actif ? 'Pause' : (s.cumul ? 'Reprendre' : 'Démarrer');
+  $('bGo').classList.toggle('actif', s.actif);
+  if (dernierFix && Date.now() - dernierFix > 6000) $('vit').textContent = '--';
+}
+
+$('bGo').onclick = () => {
+  if (s.actif) { s.cumul = duree(); s.actif = false; }
+  else { s.debut = Date.now(); s.actif = true; ancre = null; }
+  ecrire('cv_sortie', s); ecranAllume(); afficher();
+};
+$('bRaz').onclick = () => {
+  if (!confirm('Remettre la sortie à zéro ?')) return;
+  Object.assign(s, { actif: false, cumul: 0, debut: 0, dist: 0, roule: 0 });
+  ancre = null; progression = null; ecrire('cv_sortie', s); afficher();
+};
+
+// ---------- GPS ----------
+function metres(a, b) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+
+function position(p) {
+  const c = p.coords, pt = { lat: c.latitude, lon: c.longitude, t: p.timestamp };
+  if (c.accuracy > 30) { message('GPS imprécis (' + Math.round(c.accuracy) + ' m)'); return; }
+  dernierFix = Date.now();
+  message('');
+  let v = (c.speed != null && c.speed >= 0) ? c.speed : null;
+
+  if (!ancre) ancre = pt;
+  else {
+    const d = metres(ancre, pt), dt = (pt.t - ancre.t) / 1000;
+    if (v === null && dt > 0) v = d / dt;
+    // seuil : on ignore le tremblement du GPS à l'arrêt
+    if (d >= Math.max(5, c.accuracy * 0.5)) {
+      // on rejette les sauts impossibles (> 90 km/h) ; après une longue coupure on ne compte pas le temps
+      if (s.actif && dt > 0 && d / dt < 25) { s.dist += d; if (dt < 30) s.roule += dt; else s.roule += d / Math.max(v || 5, 2); }
+      ancre = pt;
+      ecrire('cv_sortie', s);
+    } else if (dt > 10) ancre = pt;   // à l'arrêt : le temps n'entre pas dans la moyenne
+  }
+  if (v !== null) $('vit').textContent = fr(v < 0.8 ? 0 : v * 3.6, 1);
+  suivre(pt);
+  afficher();
+}
+
+if (!navigator.geolocation) message('GPS non disponible sur ce navigateur');
+else navigator.geolocation.watchPosition(position,
+  e => message(e.code === 1 ? 'Autorise la localisation (page en https)' : 'Signal GPS perdu'),
+  { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+
+// ---------- Trace GPX et distance restante ----------
+let trace = lire('cv_trace'), progression = null;
+
+$('gpx').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const xml = new DOMParser().parseFromString(await f.text(), 'text/xml');
+  let n = xml.getElementsByTagName('trkpt');
+  if (!n.length) n = xml.getElementsByTagName('rtept');
+  const pts = [...n].map(x => ({ lat: parseFloat(x.getAttribute('lat')), lon: parseFloat(x.getAttribute('lon')) }))
+                    .filter(p => isFinite(p.lat) && isFinite(p.lon));
+  e.target.value = '';
+  if (pts.length < 2) { alert('Aucune trace trouvée : choisis un fichier GPX contenant un parcours.'); return; }
+  let cumul = 0;
+  pts.forEach((p, i) => { if (i) cumul += metres(pts[i - 1], p); p.km = cumul; });
+  trace = pts; progression = null; ecrire('cv_trace', trace);
+  $('reste').textContent = fr(cumul / 1000, 1);
+};
+
+// Projette la position sur chaque tronçon : écart à la trace et distance depuis le départ
+function projeter(pt) {
+  const k = Math.cos(pt.lat * Math.PI / 180) * 111320, m = 110540, res = [];
+  for (let i = 1; i < trace.length; i++) {
+    const a = trace[i - 1], b = trace[i];
+    const ax = (a.lon - pt.lon) * k, ay = (a.lat - pt.lat) * m;
+    const dx = (b.lon - a.lon) * k, dy = (b.lat - a.lat) * m;
+    const l2 = dx * dx + dy * dy;
+    const u = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    res.push({ ecart: Math.hypot(ax + u * dx, ay + u * dy), km: a.km + u * (b.km - a.km) });
+  }
+  return res;
+}
+
+function suivre(pt) {
+  if (!trace) return;
+  const tous = projeter(pt), total = trace[trace.length - 1].km;
+  const meilleur = l => l.reduce((a, b) => b.ecart < a.ecart ? b : a, { ecart: Infinity });
+  let choix = { ecart: Infinity };
+  // d'abord près de la dernière position connue (évite les erreurs sur les boucles et aller-retour)
+  if (progression !== null) choix = meilleur(tous.filter(c => c.km > progression - 100 && c.km < progression + 500));
+  if (choix.ecart > 50) {
+    const min = meilleur(tous).ecart;
+    const proches = tous.filter(c => c.ecart <= min + 20);
+    choix = proches.find(c => progression === null || c.km > progression - 100) || proches[0];
+  }
+  if (choix.ecart > 50) {
+    message('Hors trace : ' + (choix.ecart < 1000 ? Math.round(choix.ecart) + ' m' : fr(choix.ecart / 1000, 1) + ' km'));
+    return;   // on garde la dernière distance restante
+  }
+  progression = choix.km;
+  $('reste').textContent = fr(Math.max(0, total - choix.km) / 1000, 1);
+}
+
+if (trace) $('reste').textContent = fr(trace[trace.length - 1].km / 1000, 1);
+
+// ---------- Fréquence cardiaque (Bluetooth) ----------
+let montre = null;
+
+function mesure(e) {
+  const d = e.target.value;
+  $('fc').textContent = (d.getUint8(0) & 1) ? d.getUint16(1, true) : d.getUint8(1);
+}
+
+async function brancher() {
+  const serveur = await montre.gatt.connect();
+  const service = await serveur.getPrimaryService('heart_rate');
+  const car = await service.getCharacteristic('heart_rate_measurement');
+  car.addEventListener('characteristicvaluechanged', mesure);
+  await car.startNotifications();
+  $('bFc').textContent = 'Montre connectée';
+}
+
+async function perdue() {
+  $('fc').textContent = '--';
+  $('bFc').textContent = 'Reconnexion…';
+  for (let i = 0; i < 10; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    try { await brancher(); return; } catch (e) {}
+  }
+  $('bFc').textContent = 'Connecter montre';
+}
+
+$('bFc').onclick = async () => {
+  if (!navigator.bluetooth) { alert('Bluetooth indisponible ici. Sur iPhone, ouvre cette page avec le navigateur Bluefy.'); return; }
+  try {
+    montre = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+    montre.addEventListener('gattserverdisconnected', perdue);
+    await brancher();
+  } catch (e) { if (e.name !== 'NotFoundError') alert('Connexion impossible : ' + e.message); }
+};
+
+// ---------- Écran allumé ----------
+async function ecranAllume() {
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { ancre = null; ecranAllume(); } });
+
+setInterval(afficher, 500);
+afficher();
+</script>
+</body>
+</html>
