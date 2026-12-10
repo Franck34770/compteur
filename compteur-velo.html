@@ -283,14 +283,14 @@ async function brancher() {
   const service = await serveur.getPrimaryService('heart_rate');
   const car = await service.getCharacteristic('heart_rate_measurement');
   recus = 0;
-  car.oncharacteristicvaluechanged = mesure;
+  car.addEventListener('characteristicvaluechanged', mesure);
   await car.startNotifications();
   $('bFc').textContent = '3/3 Attente du pouls…';
   // rien reçu après 8 s : on relance une fois l'abonnement
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v5)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v6)'; }, 8000);
   }, 8000);
 }
 
