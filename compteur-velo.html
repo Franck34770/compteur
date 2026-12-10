@@ -168,23 +168,38 @@ function suivre(pt) {
 if (trace) $('reste').textContent = fr(trace[trace.length - 1].km / 1000, 1);
 
 // ---------- Fréquence cardiaque (Bluetooth) ----------
-let montre = null;
+let montre = null, recus = 0, essai = null;
 
 function mesure(e) {
-  const d = e.target.value;
-  $('fc').textContent = (d.getUint8(0) & 1) ? d.getUint16(1, true) : d.getUint8(1);
+  const d = (e.target && e.target.value) || null;
+  if (!d || d.byteLength < 2) return;
+  recus++;
+  const bpm = ((d.getUint8(0) & 1) && d.byteLength > 2) ? d.getUint16(1, true) : d.getUint8(1);
+  $('fc').textContent = bpm || '--';
+  $('bFc').textContent = bpm ? 'Montre ✓' : 'Pouls à 0 : porte la montre';
 }
 
 async function brancher() {
+  clearTimeout(essai);
+  $('bFc').textContent = '1/3 Liaison…';
   const serveur = await montre.gatt.connect();
+  $('bFc').textContent = '2/3 Service cardio…';
   const service = await serveur.getPrimaryService('heart_rate');
   const car = await service.getCharacteristic('heart_rate_measurement');
-  car.addEventListener('characteristicvaluechanged', mesure);
+  recus = 0;
+  car.oncharacteristicvaluechanged = mesure;
   await car.startNotifications();
-  $('bFc').textContent = 'Montre connectée';
+  $('bFc').textContent = '3/3 Attente du pouls…';
+  // rien reçu après 8 s : on relance une fois l'abonnement
+  essai = setTimeout(async () => {
+    if (recus) return;
+    try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v2)'; }, 8000);
+  }, 8000);
 }
 
 async function perdue() {
+  clearTimeout(essai);
   $('fc').textContent = '--';
   $('bFc').textContent = 'Reconnexion…';
   for (let i = 0; i < 10; i++) {
