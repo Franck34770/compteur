@@ -83,6 +83,10 @@ $('bRaz').onclick = () => {
   ancre = null; progression = null; ecrire('cv_sortie', s);
   parcours = []; coupure = true; sauver();
   if (plan) { trace = plan; avance = 0; ecrire('cv_trace', trace); ecrire('cv_avance', 0); surTrace(); $('reste').textContent = fr(plan[plan.length - 1].km / 1000, 1); }
+  if (trace && confirm('Effacer aussi le trajet à suivre (ligne bleue) ?\nOK : effacer · Annuler : le garder')) {
+    trace = null; plan = null; avance = 0; ecrire('cv_trace', null); ecrire('cv_plan', null); ecrire('cv_avance', 0);
+    surTrace(); message(''); $('reste').textContent = '--';
+  }
   afficher();
 };
 
@@ -335,7 +339,7 @@ async function brancher() {
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v7)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v8)'; }, 8000);
   }, 8000);
 }
 

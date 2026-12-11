@@ -28,6 +28,15 @@ input[type=file]{display:none}
 .adr input{flex:1;min-width:0;background:#1c1c1c;color:#fff;border:1px solid #555;border-radius:10px;padding:10px;font-size:16px;-webkit-user-select:text;user-select:text}
 .adr button{padding:10px 14px}
 @media (orientation:landscape){.rang .val{font-size:min(9vw,11dvh)}button,label.btn{padding:8px}}
+/* orientation, zoom, réglages */
+#zoom{position:absolute;right:8px;top:50%;z-index:1000;display:flex;flex-direction:column;gap:10px}
+#zoom button{width:58px;height:58px;padding:0;font-size:30px;background:rgba(0,0,0,.82)}
+#credit{position:absolute;left:4px;bottom:2px;z-index:999;font-size:10px;color:#222;background:rgba(255,255,255,.7);padding:0 4px}
+#menu{position:absolute;inset:0;z-index:2000;background:#000;overflow:auto;padding:max(16px,env(safe-area-inset-top)) 16px 24px;display:flex;flex-direction:column;gap:14px;font-size:17px}
+#menu[hidden]{display:none}
+#menu label{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#menu input[type=number],#menu select{width:130px;font-size:17px;background:#1c1c1c;color:#fff;border:1px solid #555;border-radius:8px;padding:8px}
+#menu input[type=checkbox]{width:28px;height:28px}#menu select{width:170px}
 /* version carte */
 body{display:block;padding:0;position:relative;overflow:hidden}
 #carte{position:absolute;inset:0;background:#222;z-index:0}
@@ -39,13 +48,27 @@ body{display:block;padding:0;position:relative;overflow:hidden}
 .case{background:rgba(0,0,0,.82);padding:4px 2px}
 .lib{font-size:11px}
 #infos .val{font-size:min(11vw,8dvh)}
-#infos #vit{font-size:min(15vw,10dvh)}
+#infos #vit{font-size:min(12.5vw,10dvh)}
 #infos #chrono{font-size:min(7vw,5dvh)}
 #etat{min-height:0}#etat:not(:empty){background:rgba(0,0,0,.82);border-radius:8px;padding:4px}
 </style>
 </head>
 <body>
 <div id="carte"></div>
+<div id="zoom"><button id="zPlus" aria-label="Zoomer">+</button><button id="zMoins" aria-label="Dézoomer">−</button></div>
+<div id="credit">Leaflet | © OpenStreetMap</div>
+<div id="menu" hidden>
+  <h2>Réglages de la carte</h2>
+  <label>Orientation <select id="rOri"><option value="nord">Nord en haut</option><option value="cap">Sens de marche</option></select></label>
+  <label>Zoom selon la vitesse <input type="checkbox" id="rAuto"></label>
+  <label>Zoom lent <input type="number" id="rZ1" min="12" max="19"></label>
+  <label>Jusqu'à (km/h) <input type="number" id="rV1" min="1" max="60"></label>
+  <label>Zoom moyen <input type="number" id="rZ2" min="12" max="19"></label>
+  <label>Jusqu'à (km/h) <input type="number" id="rV2" min="2" max="80"></label>
+  <label>Zoom rapide <input type="number" id="rZ3" min="12" max="19"></label>
+  <p style="color:#aaa;font-size:14px">Plus le chiffre de zoom est grand, plus la carte est rapprochée (12 à 19).</p>
+  <button id="rOk">Fermer</button>
+</div>
 <div id="infos">
   <div class="grille">
     <div class="case"><span class="lib">Vitesse</span><span class="val" id="vit">--</span></div>
@@ -66,7 +89,7 @@ body{display:block;padding:0;position:relative;overflow:hidden}
   <button id="bGo">Démarrer</button><button id="bRaz">Remise à zéro</button>
   <button id="bFc">Connecter montre</button><label class="btn" for="gpx">Charger GPX</label>
   <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml">
-  <button id="bExp" style="grid-column:1/-1">Exporter mon parcours (GPX)</button>
+  <button id="bExp">Exporter (GPX)</button><button id="bMenu">⚙ Réglages</button>
 </div>
 </div>
 <script>
@@ -104,6 +127,10 @@ $('bRaz').onclick = () => {
   ancre = null; progression = null; ecrire('cv_sortie', s);
   parcours = []; coupure = true; sauver();
   if (plan) { trace = plan; avance = 0; ecrire('cv_trace', trace); ecrire('cv_avance', 0); surTrace(); $('reste').textContent = fr(plan[plan.length - 1].km / 1000, 1); }
+  if (trace && confirm('Effacer aussi le trajet à suivre (ligne bleue) ?\nOK : effacer · Annuler : le garder')) {
+    trace = null; plan = null; avance = 0; ecrire('cv_trace', null); ecrire('cv_plan', null); ecrire('cv_avance', 0);
+    surTrace(); message(''); $('reste').textContent = '--';
+  }
   afficher();
 };
 
@@ -149,6 +176,7 @@ addEventListener('pagehide', sauver);
 document.addEventListener('visibilitychange', () => { if (document.hidden) sauver(); });
 
 // ---------- GPS ----------
+let vitesse = 0, cap = 0, capRef = null;
 function metres(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
@@ -174,6 +202,13 @@ function position(p) {
       ancre = pt;
       ecrire('cv_sortie', s);
     } else if (dt > 10) ancre = pt;   // à l'arrêt : le temps n'entre pas dans la moyenne
+  }
+  if (v !== null) vitesse = v * 3.6;
+  if (c.heading != null && !isNaN(c.heading) && v > 1.5) { cap = c.heading; capRef = pt; }
+  else if (!capRef) capRef = pt;
+  else if (metres(capRef, pt) >= 10) {
+    cap = (Math.atan2((pt.lon - capRef.lon) * Math.cos(pt.lat * Math.PI / 180), pt.lat - capRef.lat) * 180 / Math.PI + 360) % 360;
+    capRef = pt;
   }
   if (v !== null) $('vit').textContent = fr(v < 0.8 ? 0 : v * 3.6, 1);
   suivre(pt);
@@ -356,7 +391,7 @@ async function brancher() {
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v7)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v8)'; }, 8000);
   }, 8000);
 }
 
@@ -388,30 +423,104 @@ async function ecranAllume() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { ancre = null; ecranAllume(); } });
 
 // ---------- Carte ----------
-let carte = null, ligne = null, point = null, dessinee = null, vu = null, suivi = true;
+const regl = Object.assign({ ori: 'nord', auto: true, z1: 17, v1: 10, z2: 16, v2: 25, z3: 15, zoom: 16 }, lire('cv_reglages'));
+let carte = null, ligne = null, faite = null, nbFaits = 0, point = null, dessinee = null, vu = null, suivi = true;
+let angle = 0, palier = 0, mainLevee = false;   // mainLevee : zoom choisi à la main, l'automatique attend
 if (window.L) {
-  carte = L.map('carte', { zoomControl: false }).setView([46.6, 2.4], 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(carte);
-  carte.attributionControl.setPosition('bottomleft');
+  carte = L.map('carte', { zoomControl: false, attributionControl: false }).setView([46.6, 2.4], 6);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(carte);
   carte.on('dragstart', () => suivi = false);
 } else message('Carte non chargée : vérifie le réseau puis recharge');
 
+// sens de marche : carte carrée plus grande que l'écran, qu'on fait tourner
+function orienter() {
+  const el = $('carte'), tourne = regl.ori === 'cap', W = window.innerWidth, H = window.innerHeight;
+  const cote = Math.ceil(Math.hypot(W, H));
+  Object.assign(el.style, tourne
+    ? { inset: 'auto', width: cote + 'px', height: cote + 'px', left: (W - cote) / 2 + 'px', top: (H - cote) / 2 + 'px', transition: 'transform .6s' }
+    : { inset: '0', width: '', height: '', left: '', top: '', transform: '', transition: '' });
+  if (!tourne) angle = 0;
+  if (!carte) return;
+  carte.invalidateSize({ animate: false });
+  // une carte tournée ne se fait pas glisser au doigt (les directions seraient fausses)
+  if (tourne) { carte.dragging.disable(); suivi = true; } else carte.dragging.enable();
+  carte.options.touchZoom = tourne ? 'center' : true;
+  vu = null;
+}
+
+function zoomAuto() {
+  // 2 km/h de marge pour ne pas osciller entre deux zooms
+  const seuils = [regl.v1, regl.v2];
+  while (palier < 2 && vitesse > seuils[palier] + 1) palier++;
+  while (palier > 0 && vitesse < seuils[palier - 1] - 1) palier--;
+  return [regl.z1, regl.z2, regl.z3][palier];
+}
+
 function dessiner() {
   if (!carte) return;
-  if (trace && trace !== dessinee) {   // GPX, adresse ou recalcul
+  if (trace !== dessinee) {   // GPX, adresse, recalcul ou effacement
     if (ligne) ligne.remove();
-    ligne = L.polyline(trace.map(p => [p.lat, p.lon]), { color: '#2563eb', weight: 7, opacity: .85 }).addTo(carte);
-    if (!moi) carte.fitBounds(ligne.getBounds(), { padding: [30, 30] });
+    ligne = null;
+    if (trace) {
+      ligne = L.polyline(trace.map(p => [p.lat, p.lon]), { color: '#2563eb', weight: 8, opacity: .8 }).addTo(carte);
+      if (!moi) carte.fitBounds(ligne.getBounds(), { padding: [30, 30] });
+    }
     dessinee = trace;
   }
-  if (moi && moi !== vu) {
+  if (parcours.length !== nbFaits) {   // parcours enregistré, en orange
+    const troncons = [];
+    parcours.forEach(p => { if (p[5] || !troncons.length) troncons.push([]); troncons[troncons.length - 1].push([p[0], p[1]]); });
+    if (!faite) faite = L.polyline(troncons, { color: '#f97316', weight: 4 }).addTo(carte);
+    else faite.setLatLngs(troncons);
+    nbFaits = parcours.length;
+    faite.bringToFront();
+  }
+  if (moi) {
     const ll = [moi.lat, moi.lon];
     if (!point) point = L.circleMarker(ll, { radius: 10, color: '#fff', weight: 3, fillColor: '#ef4444', fillOpacity: 1 }).addTo(carte);
-    else point.setLatLng(ll);
-    if (suivi) carte.setView(ll, vu ? carte.getZoom() : 16);
+    else if (moi !== vu) point.setLatLng(ll);
+    point.bringToFront();
+    const z = regl.auto && !mainLevee ? zoomAuto() : (vu ? carte.getZoom() : regl.zoom);
+    if (suivi && (moi !== vu || z !== carte.getZoom())) carte.setView(ll, z);
     vu = moi;
   }
+  if (regl.ori === 'cap') {
+    angle += ((-cap - angle) % 360 + 540) % 360 - 180;   // toujours par le plus court
+    $('carte').style.transform = 'rotate(' + angle + 'deg)';
+  }
 }
+
+function zoomer(pas) {
+  if (!carte) return;
+  mainLevee = true;
+  const z = Math.max(3, Math.min(19, carte.getZoom() + pas));
+  carte.setZoom(z);
+  regl.zoom = z; ecrire('cv_reglages', regl);
+}
+$('zPlus').onclick = () => zoomer(1);
+$('zMoins').onclick = () => zoomer(-1);
+
+// menu réglages
+const champs = { rOri: 'ori', rAuto: 'auto', rZ1: 'z1', rV1: 'v1', rZ2: 'z2', rV2: 'v2', rZ3: 'z3' };
+for (const [id, k] of Object.entries(champs)) {
+  const el = $(id);
+  if (el.type === 'checkbox') el.checked = regl[k]; else el.value = regl[k];
+  el.onchange = () => {
+    if (el.type === 'checkbox') regl[k] = el.checked;
+    else if (el.type === 'number') {
+      const n = Math.round(+el.value);
+      if (el.value !== '') regl[k] = Math.max(+el.min, Math.min(+el.max, n));
+      el.value = regl[k];
+    } else regl[k] = el.value;
+    ecrire('cv_reglages', regl);
+    mainLevee = false;
+    if (k === 'ori') orienter();
+  };
+}
+$('bMenu').onclick = () => $('menu').hidden = false;
+$('rOk').onclick = () => $('menu').hidden = true;
+addEventListener('resize', orienter);
+orienter();
 
 // ---------- Veille des réglages : masqués après 30 s sans toucher l'écran ----------
 let minuterie = null;
@@ -421,10 +530,9 @@ function reveiller() {
   minuterie = setTimeout(endormir, 30000);
 }
 function endormir() {
-  if (document.activeElement === $('adr')) { reveiller(); return; }   // saisie en cours
+  if (document.activeElement === $('adr') || !$('menu').hidden) { reveiller(); return; }   // saisie en cours
   $('reglages').classList.add('veille');
-  suivi = true; vu = null;
-  if (carte) carte.setZoom(16);
+  suivi = true; vu = null; mainLevee = false;
 }
 ['pointerdown', 'keydown'].forEach(e => document.addEventListener(e, reveiller, true));
 reveiller();
