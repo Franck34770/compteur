@@ -16,6 +16,7 @@ body{background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;h
 .rang{flex:2;display:grid;grid-template-columns:1fr 1fr;gap:6px;min-height:0}
 .rang .val{font-size:min(15vw,9dvh)}
 #fc{color:#f87171}#reste{color:#60a5fa}
+#eta{font-size:14px;color:#fff;white-space:nowrap}
 #cChrono{flex:1.5}#chrono{font-size:min(18vw,9dvh)}
 #etat{font-size:13px;color:#fbbf24;text-align:center;min-height:17px}
 .boutons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -37,7 +38,7 @@ input[type=file]{display:none}
 </div>
 <div class="rang">
   <div class="case"><span class="lib">Parcouru km</span><span class="val" id="dist">0,00</span></div>
-  <div class="case"><span class="lib" id="libReste">Restant km</span><span class="val" id="reste">--</span></div>
+  <div class="case"><span class="lib" id="libReste">Restant km</span><span class="val" id="reste">--</span><span id="eta"></span></div>
 </div>
 <div id="etat">Recherche du GPS…</div>
 <button id="bRecalc" hidden>Rejoindre le trajet (recalculer)</button>
@@ -61,7 +62,19 @@ const duree = () => s.cumul + (s.actif ? Date.now() - s.debut : 0);
 
 function message(t) { $('etat').textContent = t; }
 
+// temps restant : moyenne de la sortie dès 1 km parcouru, sinon vitesse prévue
+function estimer() {
+  const km = parseFloat($('reste').textContent.replace(',', '.'));
+  if (!trace || !(km > 0) || $('libReste').textContent !== 'Restant km') { $('eta').textContent = ''; return; }
+  const prevue = (lire('cv_reglages') || {}).vp || 20;
+  const v = s.dist >= 1000 && s.roule > 0 ? s.dist / s.roule * 3.6 : prevue;
+  const min = Math.max(1, Math.round(km / v * 60));
+  const arrivee = new Date(Date.now() + min * 60000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  $('eta').textContent = (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0')) + ' · ' + arrivee;
+}
+
 function afficher() {
+  estimer();
   const t = Math.floor(duree() / 1000);
   $('chrono').textContent = Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
   $('dist').textContent = fr(s.dist / 1000, 2);
@@ -339,7 +352,7 @@ async function brancher() {
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v8)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v9)'; }, 8000);
   }, 8000);
 }
 

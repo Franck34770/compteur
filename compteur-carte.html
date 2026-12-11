@@ -18,6 +18,7 @@ body{background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;h
 .rang{flex:2;display:grid;grid-template-columns:1fr 1fr;gap:6px;min-height:0}
 .rang .val{font-size:min(15vw,9dvh)}
 #fc{color:#f87171}#reste{color:#60a5fa}
+#eta{font-size:14px;color:#fff;white-space:nowrap}
 #cChrono{flex:1.5}#chrono{font-size:min(18vw,9dvh)}
 #etat{font-size:13px;color:#fbbf24;text-align:center;min-height:17px}
 .boutons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -66,6 +67,7 @@ body{display:block;padding:0;position:relative;overflow:hidden}
   <label>Zoom moyen <input type="number" id="rZ2" min="12" max="19"></label>
   <label>Jusqu'à (km/h) <input type="number" id="rV2" min="2" max="80"></label>
   <label>Zoom rapide <input type="number" id="rZ3" min="12" max="19"></label>
+  <label>Vitesse prévue au départ (km/h) <input type="number" id="rVP" min="5" max="50"></label>
   <p style="color:#aaa;font-size:14px">Plus le chiffre de zoom est grand, plus la carte est rapprochée (12 à 19).</p>
   <button id="rOk">Fermer</button>
 </div>
@@ -77,7 +79,7 @@ body{display:block;padding:0;position:relative;overflow:hidden}
   </div>
   <div class="grille">
     <div class="case"><span class="lib">Parcouru km</span><span class="val" id="dist">0,00</span></div>
-    <div class="case"><span class="lib" id="libReste">Restant km</span><span class="val" id="reste">--</span></div>
+    <div class="case"><span class="lib" id="libReste">Restant km</span><span class="val" id="reste">--</span><span id="eta"></span></div>
     <div class="case"><span class="lib">Chrono</span><span class="val" id="chrono">0:00:00</span></div>
   </div>
   <div id="etat">Recherche du GPS…</div>
@@ -105,7 +107,19 @@ const duree = () => s.cumul + (s.actif ? Date.now() - s.debut : 0);
 
 function message(t) { $('etat').textContent = t; }
 
+// temps restant : moyenne de la sortie dès 1 km parcouru, sinon vitesse prévue
+function estimer() {
+  const km = parseFloat($('reste').textContent.replace(',', '.'));
+  if (!trace || !(km > 0) || $('libReste').textContent !== 'Restant km') { $('eta').textContent = ''; return; }
+  const prevue = (lire('cv_reglages') || {}).vp || 20;
+  const v = s.dist >= 1000 && s.roule > 0 ? s.dist / s.roule * 3.6 : prevue;
+  const min = Math.max(1, Math.round(km / v * 60));
+  const arrivee = new Date(Date.now() + min * 60000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  $('eta').textContent = (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0')) + ' · ' + arrivee;
+}
+
 function afficher() {
+  estimer();
   const t = Math.floor(duree() / 1000);
   $('chrono').textContent = Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
   $('dist').textContent = fr(s.dist / 1000, 2);
@@ -391,7 +405,7 @@ async function brancher() {
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v8)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v9)'; }, 8000);
   }, 8000);
 }
 
@@ -423,7 +437,7 @@ async function ecranAllume() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { ancre = null; ecranAllume(); } });
 
 // ---------- Carte ----------
-const regl = Object.assign({ ori: 'nord', auto: true, z1: 17, v1: 10, z2: 16, v2: 25, z3: 15, zoom: 16 }, lire('cv_reglages'));
+const regl = Object.assign({ ori: 'nord', auto: true, z1: 17, v1: 10, z2: 16, v2: 25, z3: 15, zoom: 16, vp: 20 }, lire('cv_reglages'));
 let carte = null, ligne = null, faite = null, nbFaits = 0, point = null, dessinee = null, vu = null, suivi = true;
 let angle = 0, palier = 0, mainLevee = false;   // mainLevee : zoom choisi à la main, l'automatique attend
 if (window.L) {
@@ -501,7 +515,7 @@ $('zPlus').onclick = () => zoomer(1);
 $('zMoins').onclick = () => zoomer(-1);
 
 // menu réglages
-const champs = { rOri: 'ori', rAuto: 'auto', rZ1: 'z1', rV1: 'v1', rZ2: 'z2', rV2: 'v2', rZ3: 'z3' };
+const champs = { rOri: 'ori', rAuto: 'auto', rZ1: 'z1', rV1: 'v1', rZ2: 'z2', rV2: 'v2', rZ3: 'z3', rVP: 'vp' };
 for (const [id, k] of Object.entries(champs)) {
   const el = $(id);
   if (el.type === 'checkbox') el.checked = regl[k]; else el.value = regl[k];
