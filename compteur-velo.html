@@ -46,6 +46,7 @@ input[type=file]{display:none}
   <button id="bGo">Démarrer</button><button id="bRaz">Remise à zéro</button>
   <button id="bFc">Connecter montre</button><label class="btn" for="gpx">Charger GPX</label>
   <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml">
+  <button id="bExp" style="grid-column:1/-1">Exporter mon parcours (GPX)</button>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -72,17 +73,59 @@ function afficher() {
 }
 
 $('bGo').onclick = () => {
-  if (s.actif) { s.cumul = duree(); s.actif = false; }
-  else { s.debut = Date.now(); s.actif = true; ancre = null; }
+  if (s.actif) { s.cumul = duree(); s.actif = false; sauver(); }
+  else { s.debut = Date.now(); s.actif = true; ancre = null; coupure = true; }
   ecrire('cv_sortie', s); ecranAllume(); afficher();
 };
 $('bRaz').onclick = () => {
-  if (!confirm('Remettre la sortie à zéro ?')) return;
+  if (!confirm('Remettre la sortie à zéro ? Le parcours enregistré sera effacé : exporte-le avant si tu veux le garder.')) return;
   Object.assign(s, { actif: false, cumul: 0, debut: 0, dist: 0, roule: 0 });
   ancre = null; progression = null; ecrire('cv_sortie', s);
+  parcours = []; coupure = true; sauver();
   if (plan) { trace = plan; avance = 0; ecrire('cv_trace', trace); ecrire('cv_avance', 0); surTrace(); $('reste').textContent = fr(plan[plan.length - 1].km / 1000, 1); }
   afficher();
 };
+
+// ---------- Enregistrement du parcours (export GPX) ----------
+// un point = [lat, lon, altitude, heure, cardio, nouveau tronçon]
+let parcours = lire('cv_parcours') || [], coupure = true, bpmActuel = 0, nonSauves = 0;
+const sauver = () => { ecrire('cv_parcours', parcours); nonSauves = 0; };
+
+function enregistrer(pt, alt) {
+  if (!s.actif) return;
+  parcours.push([+pt.lat.toFixed(6), +pt.lon.toFixed(6), alt == null ? null : Math.round(alt * 10) / 10, Date.now(), bpmActuel, coupure ? 1 : 0]);
+  coupure = false;
+  if (++nonSauves >= 10) sauver();
+}
+
+function versGPX() {
+  let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Compteur vélo" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">\n<trk><name>Sortie vélo ' + new Date(parcours[0][3]).toLocaleDateString('fr-FR') + '</name><type>cycling</type>\n<trkseg>\n';
+  parcours.forEach(([lat, lon, alt, t, bpm, neuf], i) => {
+    if (neuf && i) x += '</trkseg>\n<trkseg>\n';
+    x += '<trkpt lat="' + lat + '" lon="' + lon + '">' + (alt == null ? '' : '<ele>' + alt + '</ele>') + '<time>' + new Date(t).toISOString() + '</time>'
+      + (bpm ? '<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>' + bpm + '</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>' : '') + '</trkpt>\n';
+  });
+  return x + '</trkseg>\n</trk>\n</gpx>\n';
+}
+
+$('bExp').onclick = async () => {
+  if (parcours.length < 2) { alert('Rien à exporter : appuie sur Démarrer et roule un peu.'); return; }
+  sauver();
+  const d = new Date(parcours[0][3]), z = n => String(n).padStart(2, '0');
+  const nom = 'sortie_' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '_' + z(d.getHours()) + 'h' + z(d.getMinutes()) + '.gpx';
+  const fichier = new File([versGPX()], nom, { type: 'application/gpx+xml' });
+  // feuille de partage du téléphone si possible, sinon téléchargement
+  if (navigator.canShare && navigator.canShare({ files: [fichier] })) {
+    try { await navigator.share({ files: [fichier] }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(fichier); a.download = nom;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
+addEventListener('pagehide', sauver);
+document.addEventListener('visibilitychange', () => { if (document.hidden) sauver(); });
 
 // ---------- GPS ----------
 function metres(a, b) {
@@ -98,13 +141,14 @@ function position(p) {
   message('');
   let v = (c.speed != null && c.speed >= 0) ? c.speed : null;
 
-  if (!ancre) ancre = pt;
+  if (!ancre) { ancre = pt; enregistrer(pt, c.altitude); }
   else {
     const d = metres(ancre, pt), dt = (pt.t - ancre.t) / 1000;
     if (v === null && dt > 0) v = d / dt;
     // seuil : on ignore le tremblement du GPS à l'arrêt
     if (d >= Math.max(5, c.accuracy * 0.5)) {
       // on rejette les sauts impossibles (> 90 km/h) ; après une longue coupure on ne compte pas le temps
+      if (d / dt < 25) enregistrer(pt, c.altitude);
       if (s.actif && dt > 0 && d / dt < 25) { s.dist += d; if (dt < 30) s.roule += dt; else s.roule += d / Math.max(v || 5, 2); }
       ancre = pt;
       ecrire('cv_sortie', s);
@@ -272,6 +316,7 @@ function mesure(e) {
   recus++;
   const bpm = ((d.getUint8(0) & 1) && d.byteLength > 2) ? d.getUint16(1, true) : d.getUint8(1);
   $('fc').textContent = bpm || '--';
+  bpmActuel = bpm;
   $('bFc').textContent = bpm ? 'Montre ✓' : 'Pouls à 0 : porte la montre';
 }
 
@@ -290,13 +335,14 @@ async function brancher() {
   essai = setTimeout(async () => {
     if (recus) return;
     try { await car.stopNotifications(); await car.startNotifications(); } catch (e) {}
-    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v6)'; }, 8000);
+    essai = setTimeout(() => { if (!recus) $('bFc').textContent = 'Aucun pouls reçu (v7)'; }, 8000);
   }, 8000);
 }
 
 async function perdue() {
   clearTimeout(essai);
   $('fc').textContent = '--';
+  bpmActuel = 0;
   $('bFc').textContent = 'Reconnexion…';
   for (let i = 0; i < 10; i++) {
     await new Promise(r => setTimeout(r, 3000));
