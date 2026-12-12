@@ -1,0 +1,219 @@
+
+
+<!doctype html>
+<html lang="fr">
+<head>
+		<title>Consulter sans créer de compte
+ - Mes analyses</title>
+<meta charset="utf-8">
+	<meta name="description" content="Accéder directement à votre dernier résultat d&#039;analyses sans créer un compte.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="">
+<meta name="google-site-verification" content="FcYdP4gaG4D16cIqe63IpOn_DgMNlO7R9Q_scEYzwFI">
+
+<link rel="apple-touch-icon" sizes="16x16" href="/build/themes/monlabo/apple-icon-16x16.png" />
+<link rel="apple-touch-icon" sizes="32x32" href="/build/themes/monlabo/apple-icon-32x32.png" />
+<link rel="apple-touch-icon" sizes="57x57" href="/build/themes/monlabo/apple-icon-57x57.png" />
+<link rel="apple-touch-icon" sizes="60x60" href="/build/themes/monlabo/apple-icon-60x60.png" />
+<link rel="apple-touch-icon" sizes="72x72" href="/build/themes/monlabo/apple-icon-72x72.png" />
+<link rel="apple-touch-icon" sizes="76x76" href="/build/themes/monlabo/apple-icon-76x76.png" />
+<link rel="apple-touch-icon" sizes="96x96" href="/build/themes/monlabo/apple-icon-96x96.png" />
+<link rel="apple-touch-icon" sizes="114x114" href="/build/themes/monlabo/apple-icon-114x114.png" />
+<link rel="apple-touch-icon" sizes="120x120" href="/build/themes/monlabo/apple-icon-120x120.png" />
+<link rel="apple-touch-icon" sizes="144x144" href="/build/themes/monlabo/apple-icon-144x144.png" />
+<link rel="apple-touch-icon" sizes="152x152" href="/build/themes/monlabo/apple-icon-152x152.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="/build/themes/monlabo/apple-icon-180x180.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="/build/themes/monlabo/android-icon-192x192.png" />
+
+<link rel="stylesheet" href="/build/css/vendors~app.css"><link rel="stylesheet" href="/build/css/app.css">
+<link href="/build/css/monlabo.css" type="text/css" rel="stylesheet" media="all">
+</head>
+<body>
+            <div class="hide" id="cookie-bar">
+    <nav class="navbar navbar-default navbar-fixed-top navbar-cookie">
+        <div class="container">
+            &lt;p class=&quot;navbar-text&quot;&gt;
+    Pour une utilisation optimale du site monlabo.mesanalyses.fr,
+    nous vous invitons à accepter l&#039;usage des cookies dans les paramètres de votre navigateur.
+&lt;/p&gt;
+
+        </div>
+    </nav>
+</div>
+<div class="layoutPublic logoPublic">
+            <div class="login container-fluid">
+            <div class="container">
+                <section class="panel-primary">
+                    <div class="row">
+                                                                            <div class="col-xs-push-4col-xs-8 hidden-xs text-right login-link">
+                                <i class="fa fa-film"></i> <a href="/creer-un-compte/" id="link-desktop-login">Comment créer mon compte ?</a>
+                            </div>
+                            <div class="col-xs-push-4col-xs-8 visible-xs text-right login-link">
+                                <i class="fa fa-film"></i> <a href="/creer-un-compte/" id="link-mobile-login">Créer un compte...</a>
+                            </div>
+                                            </div>
+                </section>
+            </div>
+        </div>
+    
+    <div class="container">
+        <section class="logo">
+            <div class="row">
+                <div class="col-xs-2">
+                </div>
+                <div class="col-xs-8">
+                                            <a href="/" title="Aller à la page d&#039;accueil" name="logo">
+	<img alt="Logo du laboratoire" src="/build/themes/monlabo/logo.png" class="img-responsive logo text-center">
+</a>                                    </div>
+                <div class="col-xs-2 text-right language_switcher">
+                                                                                        <a class="btn btn-light btn-outline-info bt-lg locale_language " href="/language/en">
+                            EN
+                        </a>
+                                                                    <a class="btn btn-light btn-outline-info bt-lg locale_language selected" href="/language/fr">
+                            FR
+                        </a>
+                                    </div>
+            </div>
+        </section>
+    </div>
+</div>        <div class="container">
+                <section>
+                        <div class="row">
+                <div class="col-xs-12">
+                                    </div>
+            </div>
+            <div class="row">
+    <div class="col-md-8 col-md-push-2 col-lg-6 col-lg-push-3">
+        <div class="panel panel-default">
+            <div class="panel-heading">
+                <h3 class="panel-title">Consulter un compte rendu</h3>
+            </div>
+            <div class="panel-body">
+                <p>
+                    Accédez directement à votre dernier résultat d&#039;analyses.
+                    <strong>L&#039;historique de vos analyses ne sera pas conservé en ligne</strong>.
+                </p>
+                <p>Saisissez simplement ci-dessous les identifiants de connexion qui vous ont été transmis par votre Laboratoire.</p>
+                <form name="enrolement" method="post" class="js-frm-consulter-direct">
+                <div class="well">
+                    <div class="form-group"><label class="control-label required" for="enrolement_login">Identifiant :</label> <input type="text" id="enrolement_login" name="enrolement[login]" required="required" autocomplete="new-password" oninvalid="setCustomValidity(&quot;Veuillez renseigner ce champ.&quot;)" oninput="setCustomValidity(&quot;&quot;)" placeholder="Ex : 4693B7040300001" class="form-control" value="9658C6061666048" />  </div> 
+                    <br />
+                    <div class="form-group"><label class="control-label required" for="enrolement_password">Date de naissance du patient :</label> <input type="text" id="enrolement_password" name="enrolement[password]" required="required" class="type-switch form-control" autocomplete="new-password" autofocus="true" placeholder="JJ/MM/AAAA" oninvalid="setCustomValidity(&quot;Veuillez renseigner ce champ.&quot;)" oninput="setCustomValidity(&quot;&quot;)" data-maskactive="true" />  </div> 
+                    <br />
+                                            <div id="h-captcha" class="h-captcha" data-sitekey="0bd4824a-f87c-4486-8512-760c3c02941a" data-size="invisible"></div>
+                                        <div class="text-right">
+                        <a class="btn btn-default" href="/">Retour à l&#039;accueil</a>
+                        <input type="submit" class="btn btn-primary js-btn-consulter-direct" value="Consulter mes résultats">
+                    </div>
+                    <div class="form-group"> <input type="password" id="enrolement_fake" name="enrolement[fake]" class="hidden form-control" />  </div> <input type="hidden" id="enrolement_submitAction" name="enrolement[submitAction]" /><input type="hidden" id="enrolement__token" name="enrolement[_token]" value="7e44699eb366d5b82260.k0klEXqWfI2VhmoJUcr-Gs5gJcwylPv4hJbMni5uUq4.-39nJB3GBs_T6185B_-dVr4yCJVB-Iqe0sC5rVcPHsL5OxBpT-wG2tnWJw" />
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="inputmask" data-param="true"></div>
+</div>
+
+        </section>
+    </div>
+        <footer>
+    <div class="container">
+        <br />
+        <div class="row">
+            <div class="col-md-3 col-xs-12">
+                                <a href="/aide/">Besoin d&#039;aide ?</a>
+            </div>
+            <div class="col-md-9 col-xs-12 text-right">
+                <p>
+                    <a href="#" data-toggle="modal" data-target="#modalCookies">Paramètres des cookies</a>
+                    <span class="small hidden-xs"> | </span>
+                    <br class="visible-xs"/>
+                    <a href="/cookies/">Politique cookies</a>
+                    <span class="small hidden-xs"> | </span>
+                    <br class="visible-xs"/>
+                    <a href="/rgpd/">Politique de confidentialité (RGPD)</a>
+                    <br/>
+                    <a href="/mentions-legales/">Mentions légales</a>
+                    <span class="small hidden-xs"> | </span>
+                    <br class="visible-xs"/>
+                    <a href="/conditions-utilisation/">Conditions générales d&#039;utilisation</a>
+                <br/>
+                    <a href="https://www.dedalus.com/fr" target="_blank">© 2026, Dedalus Healthcare France. All rights reserved.</a>
+                                                        </p>
+            </div>
+        </div>
+    </div>
+    <div class="hash-site hash-site-monlabo">Last commit a2f0eaf3 on 2026-03-24 16:41:22
+</div>
+    <div class="hash-site hash-site-monlabo ">IP : 194.57.116.220</div>
+</footer>
+
+<script src="/build/js/runtime.js"></script><script src="/build/js/vendors~app.js"></script><script src="/build/js/app.js"></script>
+
+    <script src='https://www.hCaptcha.com/1/api.js?onload=executeCaptcha' async defer></script>
+<script>
+function executeCaptcha() {
+    if (document.getElementById('h-captcha')) {
+        hcaptcha.execute();
+    }
+}
+</script><div class="modal fade" id="modalCookies" tabindex="-1" role="dialog" aria-labelledby="modalCookiesLabel" data-expirationdays="180">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" id="modalCookiesLabel">Paramétrer les cookies</h4>
+      </div>
+      <div class="modal-body">
+        <p>Ce site web utilise des cookies pour am&eacute;liorer votre exp&eacute;rience de navigation. Parmi ces cookies, ceux qui sont consid&eacute;r&eacute;s comme n&eacute;cessaires sont stock&eacute;s sur votre navigateur, car ils sont essentiels au bon fonctionnement des services de base du site web. Ce site utilise &eacute;galement des cookies tiers, qui nous permettent d&#39;analyser et de comprendre votre utilisation de ce site web.</p>
+
+<div aria-multiselectable="true" class="panel-group" id="accordion_cookies" role="tablist">
+<div class="panel panel-default">
+<div class="panel-heading" id="heading_cookies" role="tab" style="margin-bottom:0px; margin-left:0px; margin-right:0px; margin-top:0px; padding:0">
+<div class="panel-title" style="font-size:1em; margin-bottom:0px; margin-left:0px; margin-right:0px; margin-top:0px; padding:0">
+<div aria-controls="collapse_cookies" aria-expanded="true" data-parent="#accordion_cookies" data-toggle="collapse" href="#collapse_cookies" role="button" style="background:#efefef; display:block; padding:10px">
+<div class="row">
+<div class="col-xs-6"><em class="fa fa-chevron-right rotate">&nbsp;</em> <strong>N&eacute;cessaires</strong></div>
+
+<div class="col-xs-6 small text-right">Requis</div>
+</div>
+</div>
+
+<div aria-labelledby="heading_cookies" class="collapse in panel-collapse" id="collapse_cookies" role="tabpanel">
+<div class="panel-body">
+<table class="table table-bordered table-striped">
+	<thead>
+		<tr>
+			<th>Nom du cookie</th>
+			<th>D&eacute;pos&eacute; par</th>
+			<th>Dur&eacute;e de conservation</th>
+		</tr>
+	</thead>
+	<tbody>		
+		<tr>
+			<td>PHPSESSID</td>
+			<td>PHPSESSID est un cookie Symfony (interne). Il est cr&eacute;&eacute; lors de la cr&eacute;ation de la session utilisateur. Il est unique par session et par onglet navigateur et ne stocke aucune information.</td>
+			<td>session utilisateur</td>
+		</tr>
+		<tr>
+			<td>HPA_CONSENT</td>
+			<td>Permet l&#39;enregistrement du consentement des cookies n&eacute;cessaires.</td>
+			<td>6 mois</td>
+		</tr>
+	</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-dismiss="modal">Fermer</button>
+      </div>
+    </div>
+  </div>
+</div></body>
+</html>

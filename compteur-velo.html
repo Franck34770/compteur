@@ -20,13 +20,13 @@ body{background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;h
 #cChrono{flex:1.5}#chrono{font-size:min(18vw,9dvh)}
 #etat{font-size:13px;color:#fbbf24;text-align:center;min-height:17px}
 .boutons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-button,label.btn{font-family:inherit;font-size:18px;font-weight:600;color:#fff;background:#2a2a2a;border:0;border-radius:10px;padding:14px 6px;text-align:center}
+button,label.btn,a.btn{font-family:inherit;font-size:18px;font-weight:600;color:#fff;background:#2a2a2a;border:0;border-radius:10px;padding:14px 6px;text-align:center}
 #bGo{background:#15803d}#bGo.actif{background:#b45309}
 input[type=file]{display:none}
 .adr{display:flex;gap:6px}.adr[hidden]{display:none}
 .adr input{flex:1;min-width:0;background:#1c1c1c;color:#fff;border:1px solid #555;border-radius:10px;padding:10px;font-size:16px;-webkit-user-select:text;user-select:text}
 .adr button{padding:10px 14px}
-@media (orientation:landscape){.rang .val{font-size:min(9vw,11dvh)}button,label.btn{padding:8px}}
+@media (orientation:landscape){.rang .val{font-size:min(9vw,11dvh)}button,label.btn,a.btn{padding:8px}}
 </style>
 </head>
 <body>
@@ -48,6 +48,7 @@ input[type=file]{display:none}
   <button id="bFc">Connecter montre</button><label class="btn" for="gpx">Charger GPX</label>
   <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml">
   <button id="bExp" style="grid-column:1/-1">Exporter mon parcours (GPX)</button>
+  <a class="btn" href="http://192.168.4.1" target="_blank" rel="noopener" style="grid-column:1/-1;text-decoration:none">Brider / Débrider (boîtier vélo)</a>
 </div>
 <script>
 const $ = id => document.getElementById(id);
