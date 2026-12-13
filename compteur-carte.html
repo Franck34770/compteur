@@ -24,6 +24,7 @@ body{background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;h
 .boutons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 button,label.btn,a.btn{font-family:inherit;font-size:18px;font-weight:600;color:#fff;background:#2a2a2a;border:0;border-radius:10px;padding:14px 6px;text-align:center}
 #bGo{background:#15803d}#bGo.actif{background:#b45309}
+#bBox.bri{background:#15803d}#bBox.deb{background:#b45309}
 input[type=file]{display:none}
 .adr{display:flex;gap:6px}.adr[hidden]{display:none}
 .adr input{flex:1;min-width:0;background:#1c1c1c;color:#fff;border:1px solid #555;border-radius:10px;padding:10px;font-size:16px;-webkit-user-select:text;user-select:text}
@@ -92,7 +93,8 @@ body{display:block;padding:0;position:relative;overflow:hidden}
   <button id="bFc">Connecter montre</button><label class="btn" for="gpx">Charger GPX</label>
   <input type="file" id="gpx" accept=".gpx,application/gpx+xml,text/xml">
   <button id="bExp">Exporter (GPX)</button><button id="bMenu">⚙ Réglages</button>
-  <a class="btn" href="http://192.168.4.1" target="_blank" rel="noopener" style="grid-column:1/-1;text-decoration:none">Brider / Débrider (boîtier vélo)</a>
+  <button id="bBox" style="grid-column:1/-1">Connecter le boîtier</button>
+  <a class="btn" href="http://192.168.4.1" target="_blank" rel="noopener" style="grid-column:1/-1;text-decoration:none;font-size:14px">Brider / Débrider par Wi-Fi (secours)</a>
 </div>
 </div>
 <script>
@@ -429,6 +431,99 @@ $('bFc').onclick = async () => {
     montre.addEventListener('gattserverdisconnected', perdue);
     await brancher();
   } catch (e) { if (e.name !== 'NotFoundError') alert('Connexion impossible : ' + e.message); }
+};
+
+// ---------- Boîtier vélo (Bluetooth) : brider / débrider ----------
+const BF = { svc: 'b4f0a001-6d2e-4c1a-9a55-0b4f4c0de001', st: 'b4f0a002-6d2e-4c1a-9a55-0b4f4c0de001',
+             nonce: 'b4f0a003-6d2e-4c1a-9a55-0b4f4c0de001', cmd: 'b4f0a004-6d2e-4c1a-9a55-0b4f4c0de001' };
+let bfDev = null, bfCmd = null, bfNonce = null, bfOk = false, bfDebride = false, bfSeq = -1, bfAttend = null, bfKmh = 0;
+const BF_ERR = { 2: 'Clé incorrecte', 3: 'Trop d\'essais : attends 60 s', 4: 'Arrête-toi pour débrider', 5: 'Commande refusée' };
+
+function bfAff() {
+  const b = $('bBox');
+  b.classList.toggle('deb', bfOk && bfDebride);
+  b.classList.toggle('bri', bfOk && !bfDebride);
+  b.textContent = !bfOk ? 'Connecter le boîtier'
+    : bfDebride ? 'Boîtier DÉBRIDÉ · toucher pour brider' : 'Boîtier bridé · toucher pour débrider';
+}
+
+function bfEtat(e) {
+  const d = e.target.value;
+  if (!d || d.byteLength < 6) return;
+  bfDebride = !!(d.getUint8(0) & 1);
+  bfKmh = (d.getUint8(3) | (d.getUint8(4) << 8)) / 10;
+  const seq = d.getUint8(5), res = d.getUint8(2);
+  if (bfAttend && seq !== bfSeq) { const f = bfAttend; bfAttend = null; f(res); }
+  bfSeq = seq;
+  bfAff();
+}
+
+async function bfBrancher() {
+  $('bBox').textContent = 'Liaison boîtier…';
+  const serveur = await bfDev.gatt.connect();
+  const service = await serveur.getPrimaryService(BF.svc);
+  bfCmd = await service.getCharacteristic(BF.cmd);
+  bfNonce = await service.getCharacteristic(BF.nonce);
+  const st = await service.getCharacteristic(BF.st);
+  st.addEventListener('characteristicvaluechanged', bfEtat);
+  await st.startNotifications();
+  bfEtat({ target: { value: await st.readValue() } });
+  bfOk = true;
+  bfAff();
+}
+
+async function bfPerdu() {
+  bfOk = false; bfAff();
+  for (let i = 0; i < 10; i++) {
+    $('bBox').textContent = 'Boîtier : reconnexion…';
+    await new Promise(r => setTimeout(r, 3000));
+    try { await bfBrancher(); return; } catch (e) {}
+  }
+  bfAff();
+}
+
+// envoie une commande et attend l'accusé du boîtier (code de résultat), 4 s maximum
+function bfEnvoyer(octets) {
+  return new Promise(async (ok, ko) => {
+    const t = setTimeout(() => { bfAttend = null; ko(new Error('Pas de réponse du boîtier')); }, 4000);
+    bfAttend = r => { clearTimeout(t); ok(r); };
+    try { await bfCmd.writeValueWithResponse(octets); } catch (e) { clearTimeout(t); bfAttend = null; ko(e); }
+  });
+}
+
+async function bfHmac16(cle, defi) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(cle), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, defi)).slice(0, 16);
+}
+
+async function bfDebrider() {
+  let cle = null; try { cle = localStorage.getItem('cv_bfkey'); } catch (e) {}
+  if (!cle) { cle = prompt('Clé du boîtier (celle de config.h : BLE_SECRET, sinon WEB_PIN) :'); if (!cle) return; }
+  if (!confirm('Débrider le vélo ? À réserver à ta piste privée.')) return;
+  const dv = await bfNonce.readValue();                               // défi à usage unique
+  const defi = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+  const mac = await bfHmac16(cle, defi);
+  const msg = new Uint8Array(17); msg[0] = 0x55; msg.set(mac, 1);     // 'U'
+  const r = await bfEnvoyer(msg);
+  if (r === 1) { try { localStorage.setItem('cv_bfkey', cle); } catch (e) {} }
+  else { if (r === 2) { try { localStorage.removeItem('cv_bfkey'); } catch (e) {} } alert(BF_ERR[r] || 'Échec'); }
+}
+
+async function bfBrider() {
+  const r = await bfEnvoyer(new Uint8Array([0x4C]));                  // 'L'
+  if (r !== 1) alert(BF_ERR[r] || 'Échec');
+}
+
+$('bBox').onclick = async () => {
+  if (!navigator.bluetooth) { alert('Bluetooth indisponible ici. Sur Android, utilise Chrome ; sur iPhone, le navigateur Bluefy.'); return; }
+  try {
+    if (!bfOk) {
+      bfDev = await navigator.bluetooth.requestDevice({ filters: [{ services: [BF.svc] }] });
+      bfDev.addEventListener('gattserverdisconnected', bfPerdu);
+      await bfBrancher();
+    } else if (bfDebride) await bfBrider();
+    else await bfDebrider();
+  } catch (e) { if (e.name !== 'NotFoundError') alert('Boîtier : ' + e.message); }
 };
 
 // ---------- Écran allumé ----------
