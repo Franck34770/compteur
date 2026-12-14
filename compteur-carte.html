@@ -158,17 +158,23 @@ const sauver = () => { ecrire('cv_parcours', parcours); nonSauves = 0; };
 
 function enregistrer(pt, alt) {
   if (!s.actif) return;
-  parcours.push([+pt.lat.toFixed(6), +pt.lon.toFixed(6), alt == null ? null : Math.round(alt * 10) / 10, Date.now(), bpmActuel, coupure ? 1 : 0]);
+  parcours.push([+pt.lat.toFixed(6), +pt.lon.toFixed(6), alt == null ? null : Math.round(alt * 10) / 10, Date.now(), bpmActuel, coupure ? 1 : 0,
+    (bfOk && Date.now() - bfAmpT < 3000) ? bfAmp : null, (bfOk && Date.now() - bfAmpT < 3000) ? bfSoc : null,
+    (bfOk && Date.now() - bfAmpT < 3000 && bfVolt != null) ? bfVolt : null]);
   coupure = false;
   if (++nonSauves >= 10) sauver();
 }
 
 function versGPX() {
-  let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Compteur vélo" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">\n<trk><name>Sortie vélo ' + new Date(parcours[0][3]).toLocaleDateString('fr-FR') + '</name><type>cycling</type>\n<trkseg>\n';
-  parcours.forEach(([lat, lon, alt, t, bpm, neuf], i) => {
+  let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Compteur vélo" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:bf="https://franck34770.github.io/compteur/bf">\n<trk><name>Sortie vélo ' + new Date(parcours[0][3]).toLocaleDateString('fr-FR') + '</name><type>cycling</type>\n<trkseg>\n';
+  parcours.forEach(([lat, lon, alt, t, bpm, neuf, amp, soc, volt], i) => {
     if (neuf && i) x += '</trkseg>\n<trkseg>\n';
     x += '<trkpt lat="' + lat + '" lon="' + lon + '">' + (alt == null ? '' : '<ele>' + alt + '</ele>') + '<time>' + new Date(t).toISOString() + '</time>'
-      + (bpm ? '<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>' + bpm + '</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>' : '') + '</trkpt>\n';
+      + ((bpm || amp != null || soc != null || volt != null) ? '<extensions>'
+        + (amp != null ? '<power>' + Math.round(amp * BF_A_PAR_UNITE * (volt != null ? volt : BF_VBAT)) + '</power>' : '')
+        + ((bpm || amp != null || soc != null || volt != null) ? '<gpxtpx:TrackPointExtension>' + (bpm ? '<gpxtpx:hr>' + bpm + '</gpxtpx:hr>' : '')
+          + (amp != null ? '<bf:amp_raw>' + amp + '</bf:amp_raw>' : '') + (volt != null ? '<bf:volt>' + volt.toFixed(2) + '</bf:volt>' : '') + (soc != null ? '<bf:soc>' + soc + '</bf:soc>' : '') + '</gpxtpx:TrackPointExtension>' : '')
+        + '</extensions>' : '') + '</trkpt>\n';
   });
   return x + '</trkseg>\n</trk>\n</gpx>\n';
 }
@@ -450,6 +456,8 @@ function bfAff() {
 function bfEtat(e) {
   const d = e.target.value;
   if (!d || d.byteLength < 6) return;
+  if (d.byteLength >= 9) { const f = d.getUint8(8); bfAmp = (f & 1) ? d.getUint8(6) : null; bfSoc = (f & 2) ? d.getUint8(7) : null; bfAmpT = Date.now(); }
+  if (d.byteLength >= 11) bfVolt = (d.getUint8(8) & 4) ? (d.getUint8(9) | (d.getUint8(10) << 8)) / 100 : null;
   bfDebride = !!(d.getUint8(0) & 1);
   bfKmh = (d.getUint8(3) | (d.getUint8(4) << 8)) / 10;
   const seq = d.getUint8(5), res = d.getUint8(2);
@@ -457,6 +465,12 @@ function bfEtat(e) {
   bfSeq = seq;
   bfAff();
 }
+
+// Moteur Bafang : valeurs brutes lues sur le bus par le boîtier (firmware v4). Le contrôleur répond à la
+// requête « courant » par un entier ; l'échelle exacte est à confirmer par comparaison avec un wattmètre.
+const BF_A_PAR_UNITE = 1;   // ampères par unité brute (à ajuster après étalonnage)
+const BF_VBAT = 53;         // tension de repli si le boîtier ne mesure pas la tension (V)
+let bfAmp = null, bfSoc = null, bfAmpT = 0, bfVolt = null;
 
 async function bfBrancher() {
   $('bBox').textContent = 'Liaison boîtier…';
@@ -644,7 +658,23 @@ function endormir() {
   $('reglages').classList.add('veille');
   suivi = true; vu = null; mainLevee = false;
 }
-['pointerdown', 'keydown'].forEach(e => document.addEventListener(e, reveiller, true));
+// 1 appui sur la carte = affiche les commandes ; un nouvel appui (court, hors commandes) les masque aussitôt.
+// Toucher les commandes ou faire glisser la carte garde l'affichage et relance les 30 s.
+let appui = null;
+document.addEventListener('pointerdown', e => {
+  const dedans = !!e.target.closest('#reglages, #menu');
+  const etaitMasque = $('reglages').classList.contains('veille');
+  appui = { x: e.clientX, y: e.clientY, t: Date.now(), dedans, etaitMasque };
+  reveiller();                        // affiche (ou prolonge) immédiatement
+}, true);
+document.addEventListener('pointerup', e => {
+  const a = appui; appui = null;
+  if (!a || a.dedans || a.etaitMasque) return;                 // le 1er appui a seulement affiché
+  if (!$('menu').hidden || document.activeElement === $('adr')) return;
+  const court = Date.now() - a.t < 500 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 12;
+  if (court) { clearTimeout(minuterie); endormir(); }          // 2e appui : on masque tout de suite
+}, true);
+document.addEventListener('keydown', reveiller, true);
 reveiller();
 
 setInterval(dessiner, 500);
